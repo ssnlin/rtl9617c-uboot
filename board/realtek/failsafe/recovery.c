@@ -34,8 +34,18 @@ static struct mtd_info *boot_mtd(void)
 	mtd = get_mtd_device_nm(layout()->boot_mtd);
 	if (IS_ERR(mtd))
 		return NULL;
-	if (mtd->size != RTK_BOOT_SIZE || mtd->erasesize != 0x20000 ||
-	    mtd->writesize != 0x800) {
+	/*
+	 * The install order below erases and rewrites the boot partition block
+	 * by block, so every FIP boundary must fall on an erase block. Do not
+	 * pin one page/erase-block size: the same platform ships 2 KiB page /
+	 * 128 KiB block parts and 4 KiB page / 256 KiB block parts (e.g.
+	 * MX35LF4GE4AD), and both keep the 256 KiB slot offsets aligned.
+	 */
+	if (mtd->size != RTK_BOOT_SIZE || !mtd->erasesize || !mtd->writesize ||
+	    mtd->erasesize % mtd->writesize ||
+	    RTK_FIP0_OFFSET % mtd->erasesize ||
+	    RTK_FIP1_OFFSET % mtd->erasesize ||
+	    RTK_FIP_SIZE % mtd->erasesize || RTK_BOOT_SIZE % mtd->erasesize) {
 		printf("%s has an unexpected geometry.\n", mtd->name);
 		put_mtd_device(mtd);
 		return NULL;

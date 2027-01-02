@@ -12,6 +12,7 @@
 - Youhua PT1570-H10-CT 2.5G
 - Youhua PT1570-H10-CU 2.5G
 - Youhua PT1570-R10-CU 4GE
+- Raisecom MSG2600C-XUS-4E4V（CMCC 定制）
 
 ## 说明
 
@@ -82,6 +83,7 @@ make O=output/tianyi-tyfza1 -j"$(nproc)"
 | Youhua PT1570-H10-CT 2.5G | `youhua-pt1570-h10-ct-2p5g_defconfig` | `rtl9617c-youhua-pt1570-h10-ct-2p5g` |
 | Youhua PT1570-H10-CU 2.5G | `youhua-pt1570-h10-cu-2p5g_defconfig` | `rtl9617c-youhua-pt1570-h10-cu-2p5g` |
 | Youhua PT1570-R10-CU 4GE | `youhua-pt1570-r10-cu-4ge_defconfig` | `rtl9617c-youhua-pt1570-r10-cu-4ge` |
+| Raisecom MSG2600C-XUS-4E4V | `raisecom-msg2600c_defconfig` | `rtl9617c-raisecom-msg2600c` |
 
 ## 构建发布镜像
 

@@ -1,0 +1,113 @@
+.. SPDX-License-Identifier: GPL-2.0+
+
+Raisecom MSG2600C-XUS-4E4V
+==========================
+
+The Raisecom MSG2600C-XUS-4E4V (CMCC variant) uses the Realtek RTL9617C
+SoC with 1 GiB of DDR, three gigabit Ethernet ports (lan4/lan3/lan2)
+driven by the SoC internal GPHY wrapper, one 2.5G port (lan1) driven by
+an RTL8221B behind SerDes port 6, and a 512 MiB SPI NAND (MXIC
+MX35LF4GE4AD, 4 KiB pages, 256 KiB erase blocks). The stock firmware uses
+a dual-bank SquashFS layout; this port replaces it with a single UBI
+device after the firmware area.
+
+Build target
+------------
+
+.. code-block:: bash
+
+   make raisecom-msg2600c_defconfig
+
+The default device tree is:
+
+.. code-block:: none
+
+   rtl9617c-raisecom-msg2600c
+
+Flash layout
+------------
+
+The stock firmware used the vendor table read back from the stock U-Boot
+environment (``mtdparts``): ``boot``, ``env``, ``env2``, then eleven
+partitions (``pondata``, ``kernel0``, ``rootfs0``, ``kernel1``, ``rootfs1``,
+``wifidata``, ``config``, ``fwk1``, ``fwk2``, ``app``, ``reserve``) with a
+SquashFS root in ``rootfs0``/``rootfs1``.
+
+This port keeps only the firmware area and the two environment blocks, and
+puts everything else into a single UBI device, as the shared realtek
+recovery service expects:
+
+=== ========== ===================== =====================================
+mtd label      offset / size         notes
+=== ========== ===================== =====================================
+0   boot       0x0 / 2M              two FIP slots at 0x40000 and 0x100000
+1   env        0x200000 / 256K       U-Boot env (CONFIG_ENV_OFFSET)
+2   env2       0x240000 / 256K       redundant env
+3   ubi_device 0x280000 / 0x1fd80000 2038 erase blocks, to 0x20000000
+=== ========== ===================== =====================================
+The area handed to UBI still holds the stock partition data right after
+this U-Boot is written; it is only formatted when the UBI device is
+rebuilt. Keep a full dump of the original flash (512 MiB) before doing so.
+
+UBI volumes
+-----------
+
+``board/raisecom/msg2600c/layout.c`` declares two volumes that a UBI
+rebuild creates on ``ubi_device`` (this erases the whole partition):
+
+* ``factory`` - static, 8 erase blocks = 2,031,616 B (``0x1F0000``):
+  ``CONFIG_RTK_FACTORY_SIZE`` is an exact multiple of the 248 KiB LEB, so
+  UBI does not round the volume up to a ninth block;
+* ``fit`` - dynamic, all remaining space.
+
+``fit`` is the system volume: a FIT image written from the web failsafe
+(``firmware`` target) replaces it and shrinks it to the image size, and
+``rootfs_data`` is created at boot from the space that is left. The name
+``fit`` (not ``rootfs``) matches the OpenWrt taurus port: a volume named
+``rootfs`` makes OpenWrt set ``ROOT_DEV`` to its ubiblock, i.e. the whole
+FIT image, instead of the SquashFS sub-image that ``fitblk`` maps.
+
+Ethernet
+--------
+
+The Linux board DTS wires NI ports 0/1/2 (lan4/lan3/lan2) to the internal
+GPHYs at MDIO phy1/2/3, and NI port 6 (lan1) to an RTL8221B at MDIO 7
+(2500base-x on SerDes p6). U-Boot's ``rtl9617c_ni`` driver only maps ports
+0..5 through ``p0..p5-phy-config`` and has no binding for the port 6
+SerDes/RTL8221B path, so the U-Boot device tree describes the three
+internal GPHYs only (``p0..p2 = 1..3``). Web recovery finds the link on
+lan2/lan3/lan4 via ``auto_scan_active_port``; using lan1 from U-Boot would
+need NI driver changes.
+
+Board files
+-----------
+
+The board implementation is under ``board/raisecom/msg2600c/``.
+
+``desc.c`` lists the twelve status lamps in front-panel order, following
+the LED map of the Linux board DTS
+``rtl9617c-raisecom-msg2600c-xus-4e4v.dts``: the four port lamps
+(``LED_EPHY0..3`` on GPIO 0.7 high, 0.3/0.1/0.0 low), USB (``LED_USB0``,
+GPIO 2.6 low), VPN (``LED_VPN``, GPIO 0.11 high), 网管 (``LED_MGMT``,
+GPIO 2.7 high), 上网 (``LED_PPP_G``, GPIO 4.8 low), 注册 (``LED_PON``,
+GPIO 0.9 low, with its anode gate GPIO 0.13 still held low from the
+on-board probe), 光信号 (``LED_LOS``, GPIO 0.10 low), 系统 (``LED_PWR_R``,
+GPIO 3.4 high) and 电源 (``LED_PWR_G``, GPIO 0.2 high; default-on in the
+OEM tree). U-Boot numbers the five 32-pin banks linearly, so the list
+spans pins 0..136 across banks 0, 2, 3 and 4; ``failsafe/led.c`` drives
+one GPIO group per bank.
+
+All panel lamps are in the array, so there is no separate power-lamp pin:
+on the normal boot path u-boot runs the panel runner (one lamp after
+another, 150 ms per step) until ``board_preboot_os()`` hands the pins
+back to the OS; the web recovery uses the same runner while it waits.
+
+The reset key is GPIO 0 bit 8, active low (OEM ``btn_reset``).
+
+Release image
+-------------
+
+``tools/release/boards/raisecom-msg2600c.json`` carries the FIP geometry,
+UUIDs and the digest of this unit's stock boot record; the stock mtd0 is
+in ``tools/release/stocks/raisecom-msg2600c/``. The stock BL2/BL31 are
+kept byte-identical by the packer; only BL33 is replaced.

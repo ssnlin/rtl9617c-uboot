@@ -12,21 +12,43 @@
 
 #include <linux/types.h>
 
-/* One status lamp, addressed by its global GPIO number. */
+/* Extra pins one lamp may need besides its main pin. */
+#define RTK_LED_AUX_MAX	3
+
+/*
+ * One status lamp, addressed by its global GPIO number.
+ *
+ * Most lamps are a single pin. A panel position may instead be wired to a
+ * small group of pins that all have to be driven alike for the lamp to light
+ * (for example a cathode plus its anode switch); those pins go in aux[] and
+ * are counted by nr_aux. Every pin of one lamp must sit in the same bank.
+ */
 struct rtk_led {
 	u8 pin;
 	bool active_low;
+	u8 aux[RTK_LED_AUX_MAX];
+	u8 nr_aux;
 };
 
 /*
  * The lamp wiring and the strings the recovery page shows, fixed per image:
- * every variant is its own build. The lamps are listed in panel order and must
- * all sit in one GPIO bank.
+ * every variant is its own build. The lamps are listed in panel order; the
+ * list may span GPIO banks (the driver keeps one group per bank).
+ *
+ * pwr is the software-controlled power lamp beaten once a second on the
+ * normal boot path. Boards whose power lamp is hard-wired leave pin beyond
+ * RTL9617C_GPIO_PINS (0xff) and the boot path runs the panel chase instead.
+ *
+ * hold lists pins that are not lamps themselves but have to stay active for
+ * as long as the lamps are claimed, such as the anode gate of a lamp whose
+ * cathode is the GPIO in lamp[].
  */
 struct rtk_board_variant {
 	const struct rtk_led *lamp;
 	unsigned int nr_lamps;
 	struct rtk_led pwr;			/* the power lamp, beaten at boot */
+	const struct rtk_led *hold;
+	unsigned int nr_hold;
 	const char *ports;			/* shown by the recovery page */
 };
 

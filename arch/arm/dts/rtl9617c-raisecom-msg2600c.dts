@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include "rtl9617c.dtsi"
+
+/ {
+	model = "Raisecom MSG2600C-XUS-4E4V";
+	compatible = "raisecom,msg2600c-xus-4e4v", "realtek,rtl9617c";
+
+	aliases {
+		serial0 = &uart0;
+		ethernet0 = &eth;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	/*
+	 * The board ships 1 GiB of DDR (the stock kernel DTB's 512 MiB is a
+	 * packaging default that the bootloader patches). BL2 reports the
+	 * trained capacity at runtime; this node keeps the control DTB honest.
+	 */
+	memory@0 {
+		device_type = "memory";
+		reg = <0 0 0 0x40000000>;
+	};
+
+	buttons {
+		compatible = "gpio-keys";
+
+		reset {
+			label = "reset";
+			linux,code = <KEY_RESTART>;
+			/* Linux DTS gpio-keys reset: gpio0 bit 8, active low */
+			gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
+		};
+	};
+};
+
+/*
+ * Flash layout from the Linux board DTS (rtl9617c-raisecom-msg2600c-xus-4e4v):
+ * a 2 MiB platform firmware area, the two environment blocks, then one UBI
+ * device covering everything up to the end of the 512 MiB part. The labels
+ * and offsets must stay in sync with board/raisecom/msg2600c/layout.c and
+ * the U-Boot environment offsets.
+ *
+ * The stock firmware split the area after env2 into eleven partitions (pondata,
+ * kernel0/rootfs0, kernel1/rootfs1, wifidata, config, fwk1, fwk2, app,
+ * reserve). This port does not keep that vendor table: those partitions are
+ * replaced by a single "ubi_device" partition, which is what the shared
+ * realtek platform and its recovery service expect (one FIT volume plus an
+ * overlay volume inside one UBI device). Rebuilding the UBI there formats
+ * the whole area.
+ */
+&spi_nand {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		boot@0 {
+			label = "boot";
+			reg = <0x0000000 0x200000>;
+		};
+
+		env@200000 {
+			label = "env";
+			reg = <0x200000 0x40000>;
+		};
+
+		env2@240000 {
+			label = "env2";
+			reg = <0x240000 0x40000>;
+		};
+
+		/* 0x280000-0x20000000: every other vendor partition, 2038 PEBs. */
+		ubi_device@280000 {
+			label = "ubi_device";
+			reg = <0x280000 0x1fd80000>;
+		};
+	};
+};
+
+/*
+ * Ethernet wiring from the Linux board DTS:
+ *
+ *   NI port 0  lan4  internal GPHY, MDIO phy1
+ *   NI port 1  lan3  internal GPHY, MDIO phy2
+ *   NI port 2  lan2  internal GPHY, MDIO phy3
+ *   NI port 6  lan1  2.5G, RTL8221B on SerDes p6, MDIO phy7
+ *
+ * The U-Boot NI driver only maps ports 0..5 via p0..p5-phy-config and has no
+ * binding for the port 6 SerDes/RTL8221B path, so only the three internal
+ * GPHYs are described here. With auto_scan_active_port=1 web recovery comes
+ * up on whichever of lan2/lan3/lan4 has link; the 2.5G lan1 port is handled
+ * by the Linux driver (and would need NI driver work to use from U-Boot).
+ */
+&eth {
+	p0-phy-config = <1 0>;
+	p1-phy-config = <2 0>;
+	p2-phy-config = <3 0>;
+};
